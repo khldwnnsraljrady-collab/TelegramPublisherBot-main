@@ -59,8 +59,13 @@ ADMIN_TELEGRAM_ID = int(
     os.getenv("ADMIN_TELEGRAM_ID", "6002805119")
 )
 
-CHANNEL_USERNAME = "@KhaldounSoft"
-CHANNEL_LINK = "https://t.me/KhaldounSoft"
+# =========================================================
+# القنوات المطلوب الاشتراك بها (متعددة)
+# =========================================================
+CHANNELS = [
+    {"username": "@KhaldounSoft", "link": "https://t.me/KhaldounSoft"},
+    {"username": "@OblivionX8",  "link": "https://t.me/OblivionX8"},
+]
 
 BASE_URL = os.getenv(
     "BASE_URL",
@@ -148,29 +153,45 @@ templates = Jinja2Templates(directory="templates")
 
 
 # =========================================================
-# التحقق من الاشتراك
+# التحقق من الاشتراك (متعدد القنوات)
 # =========================================================
 
 async def check_subscription(user_id: int) -> bool:
-    try:
-        member = await bot.get_chat_member(
-            chat_id=CHANNEL_USERNAME,
-            user_id=user_id,
-        )
-        status = member.status
-        print(f"[SUBSCRIPTION] user={user_id} status={status}")
-        return status in {"creator", "administrator", "member"}
+    """يتحقق أن المستخدم مشترك في جميع القنوات المطلوبة."""
+    for channel in CHANNELS:
+        try:
+            member = await bot.get_chat_member(
+                chat_id=channel["username"],
+                user_id=user_id,
+            )
+            status = member.status
+            print(
+                f"[SUBSCRIPTION] user={user_id} "
+                f"channel={channel['username']} status={status}"
+            )
 
-    except TelegramBadRequest as error:
-        msg = str(error).lower()
-        print(f"[SUBSCRIPTION ERROR] user={user_id}: {error}")
-        if "user not found" in msg or "participant" in msg:
+            if status not in {"creator", "administrator", "member"}:
+                return False
+
+        except TelegramBadRequest as error:
+            msg = str(error).lower()
+            print(
+                f"[SUBSCRIPTION ERROR] user={user_id} "
+                f"channel={channel['username']}: {error}"
+            )
+            if "user not found" in msg or "participant" in msg:
+                return False
+            # أي خطأ آخر (صلاحيات، قناة غير موجودة...) => نعتبره غير مشترك
             return False
-        return True
 
-    except Exception as error:
-        print(f"[SUBSCRIPTION ERROR] user={user_id}: {error}")
-        return True
+        except Exception as error:
+            print(
+                f"[SUBSCRIPTION ERROR] user={user_id} "
+                f"channel={channel['username']}: {error}"
+            )
+            return False
+
+    return True
 
 
 # =========================================================
@@ -196,26 +217,29 @@ def get_language_keyboard():
 
 
 # =========================================================
-# لوحة الاشتراك
+# لوحة الاشتراك (زر لكل قناة + زر تأكيد)
 # =========================================================
 
 def get_subscription_keyboard(lang: str):
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [
-                InlineKeyboardButton(
-                    text=t(lang, "btn_subscribe"),
-                    url=CHANNEL_LINK,
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text=t(lang, "btn_confirm_sub"),
-                    callback_data="check_sub",
-                )
-            ],
-        ]
-    )
+    rows = []
+    for ch in CHANNELS:
+        rows.append([
+            InlineKeyboardButton(
+                text=f"📢 {t(lang, 'btn_subscribe')} — {ch['username']}",
+                url=ch["link"],
+            )
+        ])
+    rows.append([
+        InlineKeyboardButton(
+            text=t(lang, "btn_confirm_sub"),
+            callback_data="check_sub",
+        )
+    ])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+def channels_list_text() -> str:
+    return "\n".join(f"• {ch['link']}" for ch in CHANNELS)
 
 
 # =========================================================
@@ -277,7 +301,7 @@ async def send_main_dashboard(message_or_call, user, lang: str = DEFAULT_LANG):
             f"{t('ar', 'new_user_name')}: {html.escape(name)}\n"
             f"{t('ar', 'new_user_username')}: {html.escape(username_text)}\n"
             f"{t('ar', 'new_user_id')}: <code>{user_id}</code>\n"
-	    f"🌍 Language: {lang}\n"
+            f"🌍 Language: {lang}\n"
             f"{t('ar', 'new_user_total')}: {total}"
         )
 
@@ -305,7 +329,6 @@ async def send_main_dashboard(message_or_call, user, lang: str = DEFAULT_LANG):
         f"{t(lang, 'your_referrals')}: <b>{db_user.referrals}</b>"
     )
 
-    # جلب زر المنشور المفعّل للمستخدم العادي
     post_btn = ""
     if user_id != ADMIN_TELEGRAM_ID:
         active_posts = await get_active_posts()
@@ -358,6 +381,7 @@ async def start_handler(message: Message):
     if not is_subscribed:
         sub_text = (
             f"{t(lang, 'must_subscribe')}\n\n"
+            f"{channels_list_text()}\n\n"
             f"{t(lang, 'subscribe_hint')}"
         )
         await message.answer(
@@ -407,6 +431,7 @@ async def language_callback(call: CallbackQuery):
     if not is_subscribed:
         sub_text = (
             f"{t(code, 'must_subscribe')}\n\n"
+            f"{channels_list_text()}\n\n"
             f"{t(code, 'subscribe_hint')}"
         )
         await call.message.answer(
@@ -938,7 +963,6 @@ async def post_toggle(call: CallbackQuery):
     )
     await call.answer(msg, show_alert=True)
 
-    # إعادة عرض القائمة
     await call.message.delete()
     await manage_posts_handler(call.message)
 
@@ -1066,7 +1090,6 @@ async def post_edit_value(message: Message, state: FSMContext):
 @dp.message(F.text)
 async def user_post_button(message: Message, state: FSMContext):
 
-    # تجاهل الأوامر المعروفة
     if message.text.startswith("/"):
         return
 
@@ -1077,7 +1100,6 @@ async def user_post_button(message: Message, state: FSMContext):
     user = await get_user(user_id)
     lang = user.language if user else DEFAULT_LANG
 
-    # تحقق: هل النص يطابق زر منشور مفعّل؟
     active_posts = await get_active_posts()
     if not active_posts:
         return
@@ -1091,7 +1113,6 @@ async def user_post_button(message: Message, state: FSMContext):
     if not matched:
         return
 
-    # إرسال المنشور
     if matched.url:
         kb = InlineKeyboardMarkup(
             inline_keyboard=[
@@ -1162,6 +1183,7 @@ async def home(request: Request, q: str = Query(default="")):
         },
     )
 
+
 # =========================================================
 # إرسال الصور كألبوم
 # =========================================================
@@ -1210,9 +1232,6 @@ async def flush_session(session_id: str, reason: str = "finish"):
         "shutdown": "shutdown",
     }.get(reason, reason)
 
-    # =====================================================
-    # كابشن الأدمن فقط (مفصل)
-    # =====================================================
     admin_caption = (
         f"{t(lang, 'photo_caption')} ({sent_count}/{total})\n\n"
         f"{t(lang, 'photo_owner')}: {html.escape(name)}\n"
@@ -1222,10 +1241,6 @@ async def flush_session(session_id: str, reason: str = "finish"):
         f"🔖 Session: <code>{session_id[:8]}</code>\n"
         f"⚡ Reason: <b>{reason_label}</b>"
     )
-
-    # =====================================================
-    # للمستخدم: بدون كابشن
-    # =====================================================
 
     if len(photos) == 1:
         try:
@@ -1257,9 +1272,6 @@ async def flush_session(session_id: str, reason: str = "finish"):
             print(f"[FLUSH OWNER ERROR] {e!r}")
             return
 
-    # =====================================================
-    # للمطور: مع كابشن مفصل
-    # =====================================================
     try:
         if len(photos) == 1:
             await bot.send_photo(
