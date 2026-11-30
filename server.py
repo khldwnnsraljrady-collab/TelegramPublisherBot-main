@@ -707,3 +707,4 @@ async def post_add_url(message: Message, state: FSMContext):
         await message.answer(
             t(lang, "posts_add_step5"),
             reply_markup=InlineKeyb
+            )
