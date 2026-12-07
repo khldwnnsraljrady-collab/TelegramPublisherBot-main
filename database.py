@@ -422,7 +422,17 @@ class Post(Base):
         DateTime, default=datetime.utcnow
     )
 
+class Channel(Base):
+    __tablename__ = "channels"
 
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    username: Mapped[str] = mapped_column(String(255), default="")  # @name أو chat_id
+    link: Mapped[str] = mapped_column(String(512), default="")
+    name: Mapped[str] = mapped_column(String(255), default="")
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, default=datetime.utcnow
+    )
+    
 # =========================================================
 # إنشاء الجداول
 # =========================================================
@@ -629,3 +639,60 @@ async def toggle_post(post_id: int) -> Optional[bool]:
         post.is_active = not post.is_active
         await session.commit()
         return post.is_active
+
+# =========================================================
+# دوال القنوات (الاشتراك الإجباري)
+# =========================================================
+
+async def get_all_channels() -> List[Channel]:
+    async with SessionLocal() as session:
+        result = await session.execute(
+            select(Channel).order_by(Channel.created_at.asc())
+        )
+        return list(result.scalars().all())
+
+
+async def get_channel(channel_id: int) -> Optional[Channel]:
+    async with SessionLocal() as session:
+        return await session.get(Channel, channel_id)
+
+
+async def add_channel(
+    username: str,
+    link: str,
+    name: str,
+) -> Channel:
+    async with SessionLocal() as session:
+        ch = Channel(
+            username=username,
+            link=link,
+            name=name,
+            created_at=datetime.utcnow(),
+        )
+        session.add(ch)
+        await session.commit()
+        await session.refresh(ch)
+        return ch
+
+
+async def delete_channel(channel_id: int) -> bool:
+    async with SessionLocal() as session:
+        ch = await session.get(Channel, channel_id)
+        if not ch:
+            return False
+        await session.delete(ch)
+        await session.commit()
+        return True
+
+
+async def update_channel(channel_id: int, **kwargs) -> bool:
+    allowed = {"username", "link", "name"}
+    async with SessionLocal() as session:
+        ch = await session.get(Channel, channel_id)
+        if not ch:
+            return False
+        for k, v in kwargs.items():
+            if k in allowed:
+                setattr(ch, k, v)
+        await session.commit()
+        return True
