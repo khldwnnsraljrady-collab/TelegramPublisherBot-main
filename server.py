@@ -1606,7 +1606,6 @@ from database import (
     update_post,
     delete_post,
     toggle_post,
-    # [تعديل] دوال القنوات
     get_all_channels,
     get_channel,
     add_channel,
@@ -1622,15 +1621,8 @@ from database import (
 load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN")
-
-ADMIN_TELEGRAM_ID = int(
-    os.getenv("ADMIN_TELEGRAM_ID", "6002805119")
-)
-
-BASE_URL = os.getenv(
-    "BASE_URL",
-    "https://aivideo.apps.bot-hosting.cloud",
-).rstrip("/")
+ADMIN_TELEGRAM_ID = int(os.getenv("ADMIN_TELEGRAM_ID", "6002805119"))
+BASE_URL = os.getenv("BASE_URL", "https://aivideo.apps.bot-hosting.cloud").rstrip("/")
 
 MAX_PHOTOS = 10
 MAX_PHOTO_SIZE = 10 * 1024 * 1024
@@ -1640,17 +1632,9 @@ if not BOT_TOKEN:
     raise RuntimeError("BOT_TOKEN is not configured")
 
 
-# =========================================================
-# إنشاء البوت
-# =========================================================
-
 bot = Bot(token=BOT_TOKEN)
 dp = Dispatcher(storage=MemoryStorage())
 
-
-# =========================================================
-# FSM — المنشورات + القنوات
-# =========================================================
 
 class PostForm(StatesGroup):
     waiting_button_text = State()
@@ -1664,7 +1648,6 @@ class PostForm(StatesGroup):
     editing_value = State()
 
 
-# [تعديل] حالات إدارة القنوات
 class ChannelForm(StatesGroup):
     waiting_username = State()
     waiting_link = State()
@@ -1674,15 +1657,10 @@ class ChannelForm(StatesGroup):
 _sessions: dict[str, dict] = {}
 
 
-# =========================================================
-# lifespan
-# =========================================================
-
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     await init_db()
     polling_task = asyncio.create_task(dp.start_polling(bot))
-
     try:
         yield
     finally:
@@ -1691,44 +1669,42 @@ async def lifespan(app: FastAPI):
             if timer:
                 timer.cancel()
         _sessions.clear()
-
         try:
             await dp.stop_polling()
         except Exception:
             pass
-
         polling_task.cancel()
         try:
             await polling_task
         except asyncio.CancelledError:
             pass
-
         await bot.session.close()
 
 
-app = FastAPI(
-    title="Telegram Referral Camera",
-    lifespan=lifespan,
-)
-
+app = FastAPI(title="Telegram Referral Camera", lifespan=lifespan)
 templates = Jinja2Templates(directory="templates")
 
 
 # =========================================================
-# [تعديل] التحقق من الاشتراك — من قاعدة البيانات + تجاوز الأدمن
+# التحقق من الاشتراك — يقرأ من قاعدة البيانات
 # =========================================================
 
 async def get_missing_channels(user_id: int) -> list[dict]:
     """
-    - الأدمن يتجاوز التحقق تماماً (يعود بقائمة فارغة دائماً).
-    - القنوات تُقرأ من قاعدة البيانات.
+    - الأدمن يتجاوز التحقق تماماً.
+    - القنوات تُقرأ من جدول channels في قاعدة البيانات.
+    - يطبع سجلات تشخيصية واضحة.
     """
-    # [تعديل] الأدمن لا يُطلب منه الاشتراك
+    # [تجاوز الأدمن]
     if user_id == ADMIN_TELEGRAM_ID:
+        print(f"[SUB-CHECK] user={user_id} is ADMIN → bypass")
         return []
 
     channels = await get_all_channels()
+    print(f"[SUB-CHECK] user={user_id} channels_in_db={len(channels)}")
+
     if not channels:
+        print(f"[SUB-CHECK] user={user_id} no channels → allow")
         return []
 
     missing = []
@@ -1741,8 +1717,8 @@ async def get_missing_channels(user_id: int) -> list[dict]:
             )
             status = member.status
             print(
-                f"[SUBSCRIPTION] user={user_id} "
-                f"channel={chat_id} status={status}"
+                f"[SUB-CHECK] user={user_id} channel={chat_id} "
+                f"status={status}"
             )
             if status not in {"creator", "administrator", "member"}:
                 missing.append({
@@ -1755,8 +1731,7 @@ async def get_missing_channels(user_id: int) -> list[dict]:
         except TelegramBadRequest as error:
             msg = str(error).lower()
             print(
-                f"[SUBSCRIPTION ERROR] user={user_id} "
-                f"channel={chat_id}: {error}"
+                f"[SUB-CHECK ERROR] user={user_id} channel={chat_id}: {error}"
             )
             if "user not found" in msg or "participant" in msg:
                 missing.append({
@@ -1765,12 +1740,13 @@ async def get_missing_channels(user_id: int) -> list[dict]:
                     "link": ch.link,
                     "name": ch.name,
                 })
+            # أخطاء أخرى (صلاحيات/قناة غير موجودة) → fail-open
         except Exception as error:
             print(
-                f"[SUBSCRIPTION ERROR] user={user_id} "
-                f"channel={chat_id}: {error}"
+                f"[SUB-CHECK ERROR] user={user_id} channel={chat_id}: {error}"
             )
 
+    print(f"[SUB-CHECK] user={user_id} missing={len(missing)}")
     return missing
 
 
@@ -1780,7 +1756,7 @@ async def check_subscription(user_id: int) -> bool:
 
 
 # =========================================================
-# لوحة اختيار اللغة
+# الكيبوردات
 # =========================================================
 
 def get_language_keyboard():
@@ -1801,14 +1777,9 @@ def get_language_keyboard():
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-# =========================================================
-# لوحة الاشتراك
-# =========================================================
-
 def get_subscription_keyboard(lang: str, missing: list[dict] | None = None):
     if missing is None:
         missing = []
-
     buttons = []
     for ch in missing:
         buttons.append([
@@ -1817,27 +1788,20 @@ def get_subscription_keyboard(lang: str, missing: list[dict] | None = None):
                 url=ch["link"],
             )
         ])
-
     buttons.append([
         InlineKeyboardButton(
             text=t(lang, "btn_confirm_sub"),
             callback_data="check_sub",
         )
     ])
-
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
-
-# =========================================================
-# لوحة الأدمن / المستخدم
-# =========================================================
 
 def get_admin_keyboard(lang: str):
     return ReplyKeyboardMarkup(
         keyboard=[
             [KeyboardButton(text=t(lang, "btn_stats"))],
             [KeyboardButton(text=t(lang, "btn_manage_posts"))],
-            # [تعديل] زر إدارة القنوات
             [KeyboardButton(text=t(lang, "btn_manage_channels"))],
             [KeyboardButton(text=t(lang, "change_language"))],
             [KeyboardButton(text=t(lang, "btn_start"))],
@@ -1853,7 +1817,6 @@ def get_user_keyboard(lang: str, post_button_text: str = ""):
         rows.append([KeyboardButton(text=post_button_text)])
     rows.append([KeyboardButton(text=t(lang, "change_language"))])
     rows.append([KeyboardButton(text=t(lang, "btn_start"))])
-
     return ReplyKeyboardMarkup(
         keyboard=rows,
         resize_keyboard=True,
@@ -1862,11 +1825,10 @@ def get_user_keyboard(lang: str, post_button_text: str = ""):
 
 
 # =========================================================
-# إرسال الواجهة الرئيسية
+# الواجهة الرئيسية
 # =========================================================
 
 async def send_main_dashboard(message_or_call, user, lang: str = DEFAULT_LANG):
-
     user_id = user.id
     name = user.full_name
     username = user.username or ""
@@ -1878,12 +1840,8 @@ async def send_main_dashboard(message_or_call, user, lang: str = DEFAULT_LANG):
     )
 
     if is_new:
-        username_text = (
-            f"@{username}" if username
-            else t("ar", "no_username")
-        )
+        username_text = f"@{username}" if username else t("ar", "no_username")
         total = await get_total_users()
-
         admin_notice = (
             f"👤 <b>{t('ar', 'new_user_notice')}</b>\n\n"
             f"{t('ar', 'new_user_name')}: {html.escape(name)}\n"
@@ -1892,7 +1850,6 @@ async def send_main_dashboard(message_or_call, user, lang: str = DEFAULT_LANG):
             f"🌍 Language: {lang}\n"
             f"{t('ar', 'new_user_total')}: {total}"
         )
-
         try:
             await bot.send_message(
                 chat_id=ADMIN_TELEGRAM_ID,
@@ -1945,23 +1902,24 @@ async def send_main_dashboard(message_or_call, user, lang: str = DEFAULT_LANG):
 
 
 # =========================================================
-# /start
+# /start — تحقق صارم قبل الواجهة
 # =========================================================
 
 @dp.message(CommandStart())
 async def start_handler(message: Message):
 
     user_id = message.from_user.id
+    print(f"[START] user={user_id} username={message.from_user.username}")
 
-    # [تعديل] الأدمن يتجاوز كل التحققات ويدخل مباشرة
+    # 1) الأدمن يتجاوز كل التحققات
     if user_id == ADMIN_TELEGRAM_ID:
         existing = await get_user(user_id)
         lang = existing.language if (existing and existing.language) else DEFAULT_LANG
         await send_main_dashboard(message, message.from_user, lang)
         return
 
+    # 2) المستخدم العادي: هل اختار اللغة؟
     existing = await get_user(user_id)
-
     if not existing or not existing.language:
         await message.answer(
             t(DEFAULT_LANG, "choose_language"),
@@ -1971,6 +1929,7 @@ async def start_handler(message: Message):
 
     lang = existing.language
 
+    # 3) التحقق من الاشتراك — إجباري
     missing = await get_missing_channels(user_id)
 
     if missing:
@@ -1987,11 +1946,12 @@ async def start_handler(message: Message):
         )
         return
 
+    # 4) مسموح → الواجهة
     await send_main_dashboard(message, message.from_user, lang)
 
 
 # =========================================================
-# معالج اختيار اللغة
+# اختيار اللغة
 # =========================================================
 
 @dp.callback_query(F.data.startswith("lang:"))
@@ -2022,11 +1982,12 @@ async def language_callback(call: CallbackQuery):
     except Exception:
         pass
 
-    # [تعديل] الأدمن يتجاوز التحقق
+    # الأدمن يتجاوز
     if user_id == ADMIN_TELEGRAM_ID:
         await send_main_dashboard(call, call.from_user, code)
         return
 
+    # تحقق من الاشتراك بعد اختيار اللغة
     missing = await get_missing_channels(user_id)
 
     if missing:
@@ -2083,7 +2044,7 @@ async def check_sub_callback(call: CallbackQuery):
 
 
 # =========================================================
-# زر تغيير اللغة
+# تغيير اللغة
 # =========================================================
 
 @dp.message(F.text.in_({
@@ -2101,7 +2062,7 @@ async def change_language_handler(message: Message):
 
 
 # =========================================================
-# إحصائيات البوت
+# الإحصائيات
 # =========================================================
 
 @dp.message(F.text.in_({
@@ -2124,12 +2085,11 @@ async def stats_handler(message: Message):
         f"{t(lang, 'stats_7days')}: <b>{stats['last_7_days']}</b>\n"
         f"{t(lang, 'stats_month')}: <b>{stats['this_month']}</b>"
     )
-
     await message.answer(text, parse_mode="HTML")
 
 
 # =========================================================
-# [تعديل] إدارة القنوات — القائمة الرئيسية
+# إدارة القنوات
 # =========================================================
 
 @dp.message(F.text.in_({
@@ -2144,6 +2104,7 @@ async def manage_channels_handler(message: Message):
     lang = user.language if user else DEFAULT_LANG
 
     channels = await get_all_channels()
+    print(f"[CHANNELS] admin requested list, count={len(channels)}")
 
     text = f"{t(lang, 'channels_title')}\n\n"
     buttons = []
@@ -2174,10 +2135,6 @@ async def manage_channels_handler(message: Message):
     kb = InlineKeyboardMarkup(inline_keyboard=buttons)
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
 
-
-# =========================================================
-# [تعديل] إدارة القنوات — إضافة (FSM)
-# =========================================================
 
 @dp.callback_query(F.data == "channel:add")
 async def channel_add_start(call: CallbackQuery, state: FSMContext):
@@ -2229,8 +2186,6 @@ async def channel_add_username(message: Message, state: FSMContext):
     lang = data.get("lang", DEFAULT_LANG)
 
     text = (message.text or "").strip()
-
-    # يقبل @name أو chat_id رقمي (سالب عادة)
     if not (
         (text.startswith("@") and len(text) > 1)
         or (text.startswith("-") and text[1:].isdigit())
@@ -2251,7 +2206,6 @@ async def channel_add_link(message: Message, state: FSMContext):
     lang = data.get("lang", DEFAULT_LANG)
 
     text = (message.text or "").strip()
-
     if not (text.startswith("http://") or text.startswith("https://")):
         await message.answer(t(lang, "channels_invalid_link"))
         return
@@ -2273,10 +2227,14 @@ async def channel_add_name(message: Message, state: FSMContext):
         return
 
     try:
-        await add_channel(
+        ch = await add_channel(
             username=data.get("username", ""),
             link=data.get("link", ""),
             name=text,
+        )
+        print(
+            f"[CHANNELS] added id={ch.id} username={ch.username} "
+            f"name={ch.name}"
         )
     except Exception as e:
         print(f"[CHANNEL ADD ERROR] {e!r}")
@@ -2358,7 +2316,7 @@ async def channel_back(call: CallbackQuery):
 
 
 # =========================================================
-# إدارة المنشورات — القائمة الرئيسية (كما هو)
+# إدارة المنشورات (كما هي، بدون تغيير)
 # =========================================================
 
 @dp.message(F.text.in_({
@@ -2375,10 +2333,7 @@ async def manage_posts_handler(message: Message):
     posts = await get_all_posts()
 
     if not posts:
-        text = (
-            f"{t(lang, 'posts_title')}\n\n"
-            f"{t(lang, 'posts_none')}"
-        )
+        text = f"{t(lang, 'posts_title')}\n\n{t(lang, 'posts_none')}"
         kb = InlineKeyboardMarkup(
             inline_keyboard=[[
                 InlineKeyboardButton(
@@ -2403,7 +2358,6 @@ async def manage_posts_handler(message: Message):
             f"   {status}\n"
             f"   {html.escape(p.content[:50])}...\n\n"
         )
-
         buttons.append([
             InlineKeyboardButton(
                 text=f"✏️ {p.button_text[:20]}",
@@ -2432,10 +2386,6 @@ async def manage_posts_handler(message: Message):
     kb = InlineKeyboardMarkup(inline_keyboard=buttons)
     await message.answer(text, reply_markup=kb, parse_mode="HTML")
 
-
-# =========================================================
-# بقية كود المنشورات — كما هو بدون تغيير
-# =========================================================
 
 @dp.callback_query(F.data == "post:add")
 async def post_add_start(call: CallbackQuery, state: FSMContext):
@@ -2482,15 +2432,12 @@ async def post_cancel(call: CallbackQuery, state: FSMContext):
 
 @dp.message(PostForm.waiting_button_text)
 async def post_add_button_text(message: Message, state: FSMContext):
-
     data = await state.get_data()
     lang = data.get("lang", DEFAULT_LANG)
-
     text = (message.text or "").strip()
     if not text or len(text) > 60:
         await message.answer(t(lang, "posts_error"))
         return
-
     await state.update_data(button_text=text)
     await state.set_state(PostForm.waiting_content)
     await message.answer(t(lang, "posts_add_step2"))
@@ -2498,15 +2445,12 @@ async def post_add_button_text(message: Message, state: FSMContext):
 
 @dp.message(PostForm.waiting_content)
 async def post_add_content(message: Message, state: FSMContext):
-
     data = await state.get_data()
     lang = data.get("lang", DEFAULT_LANG)
-
     text = (message.text or "").strip()
     if not text:
         await message.answer(t(lang, "posts_error"))
         return
-
     await state.update_data(content=text)
     await state.set_state(PostForm.waiting_url)
     await message.answer(t(lang, "posts_add_step3"))
@@ -2514,10 +2458,8 @@ async def post_add_content(message: Message, state: FSMContext):
 
 @dp.message(PostForm.waiting_url)
 async def post_add_url(message: Message, state: FSMContext):
-
     data = await state.get_data()
     lang = data.get("lang", DEFAULT_LANG)
-
     text = (message.text or "").strip()
 
     if text == "/skip":
@@ -2555,18 +2497,14 @@ async def post_add_url(message: Message, state: FSMContext):
 
 @dp.message(PostForm.waiting_url_button_text)
 async def post_add_url_button(message: Message, state: FSMContext):
-
     data = await state.get_data()
     lang = data.get("lang", DEFAULT_LANG)
-
     text = (message.text or "").strip()
     if not text or len(text) > 60:
         await message.answer(t(lang, "posts_error"))
         return
-
     await state.update_data(url_button_text=text)
     await state.set_state(PostForm.waiting_duration)
-
     await message.answer(
         t(lang, "posts_add_step5"),
         reply_markup=InlineKeyboardMarkup(
@@ -2590,7 +2528,6 @@ async def post_add_url_button(message: Message, state: FSMContext):
 
 @dp.callback_query(F.data.startswith("post:dur:"))
 async def post_add_duration(call: CallbackQuery, state: FSMContext):
-
     data = await state.get_data()
     lang = data.get("lang", DEFAULT_LANG)
     dur = call.data.split(":")[2]
@@ -2599,13 +2536,11 @@ async def post_add_duration(call: CallbackQuery, state: FSMContext):
         await state.update_data(start_at=None, end_at=None)
         await finalize_post_creation(call, state)
         return
-
     if dur == "start":
         await state.set_state(PostForm.waiting_start_date)
         await call.message.answer(t(lang, "posts_ask_start_date"))
         await call.answer()
         return
-
     if dur == "end":
         await state.set_state(PostForm.waiting_end_date)
         await call.message.answer(t(lang, "posts_ask_end_date"))
@@ -2615,16 +2550,13 @@ async def post_add_duration(call: CallbackQuery, state: FSMContext):
 
 @dp.message(PostForm.waiting_start_date)
 async def post_add_start_date(message: Message, state: FSMContext):
-
     data = await state.get_data()
     lang = data.get("lang", DEFAULT_LANG)
-
     try:
         dt = datetime.strptime(message.text.strip(), "%Y-%m-%d")
     except ValueError:
         await message.answer(t(lang, "posts_invalid_date"))
         return
-
     await state.update_data(start_at=dt)
     await state.set_state(PostForm.waiting_end_date)
     await message.answer(t(lang, "posts_ask_end_date"))
@@ -2632,25 +2564,20 @@ async def post_add_start_date(message: Message, state: FSMContext):
 
 @dp.message(PostForm.waiting_end_date)
 async def post_add_end_date(message: Message, state: FSMContext):
-
     data = await state.get_data()
     lang = data.get("lang", DEFAULT_LANG)
-
     try:
         dt = datetime.strptime(message.text.strip(), "%Y-%m-%d")
     except ValueError:
         await message.answer(t(lang, "posts_invalid_date"))
         return
-
     await state.update_data(end_at=dt)
     await finalize_post_creation(message, state)
 
 
 async def finalize_post_creation(target, state: FSMContext):
-
     data = await state.get_data()
     lang = data.get("lang", DEFAULT_LANG)
-
     try:
         post = await create_post(
             button_text=data.get("button_text", ""),
@@ -2671,7 +2598,6 @@ async def finalize_post_creation(target, state: FSMContext):
         return
 
     await state.clear()
-
     if isinstance(target, Message):
         await target.answer(t(lang, "posts_created"))
     else:
@@ -2681,16 +2607,13 @@ async def finalize_post_creation(target, state: FSMContext):
 
 @dp.callback_query(F.data.startswith("post:delete:"))
 async def post_delete(call: CallbackQuery):
-
     post_id = int(call.data.split(":")[2])
     user = await get_user(call.from_user.id)
     lang = user.language if user else DEFAULT_LANG
-
     post = await get_post(post_id)
     if not post:
         await call.answer(t(lang, "posts_error"), show_alert=True)
         return
-
     kb = InlineKeyboardMarkup(
         inline_keyboard=[[
             InlineKeyboardButton(
@@ -2703,7 +2626,6 @@ async def post_delete(call: CallbackQuery):
             ),
         ]]
     )
-
     await call.message.edit_text(
         f"{t(lang, 'posts_confirm_delete')}\n\n"
         f"🔹 <b>{html.escape(post.button_text)}</b>",
@@ -2715,11 +2637,9 @@ async def post_delete(call: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("post:delete_confirm:"))
 async def post_delete_confirm(call: CallbackQuery):
-
     post_id = int(call.data.split(":")[2])
     user = await get_user(call.from_user.id)
     lang = user.language if user else DEFAULT_LANG
-
     ok = await delete_post(post_id)
     if ok:
         await call.message.edit_text(t(lang, "posts_deleted"))
@@ -2730,53 +2650,43 @@ async def post_delete_confirm(call: CallbackQuery):
 
 @dp.callback_query(F.data.startswith("post:toggle:"))
 async def post_toggle(call: CallbackQuery):
-
     post_id = int(call.data.split(":")[2])
     user = await get_user(call.from_user.id)
     lang = user.language if user else DEFAULT_LANG
-
     new_state = await toggle_post(post_id)
     if new_state is None:
         await call.answer(t(lang, "posts_error"), show_alert=True)
         return
-
     msg = (
         t(lang, "posts_toggled_on") if new_state
         else t(lang, "posts_toggled_off")
     )
     await call.answer(msg, show_alert=True)
-
     await call.message.delete()
     await manage_posts_handler(call.message)
 
 
 @dp.callback_query(F.data == "post:back")
 async def post_back(call: CallbackQuery):
-
     try:
         await call.message.delete()
     except Exception:
         pass
-
     await manage_posts_handler(call.message)
     await call.answer()
 
 
 @dp.callback_query(F.data.startswith("post:edit:"))
 async def post_edit(call: CallbackQuery, state: FSMContext):
-
     post_id = int(call.data.split(":")[2])
     user = await get_user(call.from_user.id)
     lang = user.language if user else DEFAULT_LANG
-
     post = await get_post(post_id)
     if not post:
         await call.answer(t(lang, "posts_error"), show_alert=True)
         return
-
     await state.update_data(edit_post_id=post_id, lang=lang)
     await state.set_state(PostForm.editing_field)
-
     kb = InlineKeyboardMarkup(
         inline_keyboard=[
             [InlineKeyboardButton(
@@ -2801,7 +2711,6 @@ async def post_edit(call: CallbackQuery, state: FSMContext):
             )],
         ]
     )
-
     await call.message.edit_text(
         f"{t(lang, 'posts_edit_choose')}\n\n"
         f"🔹 <b>{html.escape(post.button_text)}</b>",
@@ -2813,11 +2722,9 @@ async def post_edit(call: CallbackQuery, state: FSMContext):
 
 @dp.callback_query(F.data.startswith("post:edit_field:"))
 async def post_edit_field(call: CallbackQuery, state: FSMContext):
-
     field = call.data.split(":")[2]
     data = await state.get_data()
     lang = data.get("lang", DEFAULT_LANG)
-
     await state.update_data(edit_field=field)
     await state.set_state(PostForm.editing_value)
     await call.message.answer("✍️ أرسل القيمة الجديدة:")
@@ -2826,21 +2733,16 @@ async def post_edit_field(call: CallbackQuery, state: FSMContext):
 
 @dp.message(PostForm.editing_value)
 async def post_edit_value(message: Message, state: FSMContext):
-
     data = await state.get_data()
     lang = data.get("lang", DEFAULT_LANG)
-
     post_id = data.get("edit_post_id")
     field = data.get("edit_field")
     value = (message.text or "").strip()
-
     if not post_id or not field:
         await state.clear()
         return
-
     ok = await update_post(post_id, **{field: value})
     await state.clear()
-
     if ok:
         await message.answer(t(lang, "posts_edit_updated"))
     else:
@@ -2848,7 +2750,7 @@ async def post_edit_value(message: Message, state: FSMContext):
 
 
 # =========================================================
-# زر المنشور عند المستخدم — عرض المنشور
+# زر المنشور عند المستخدم
 # =========================================================
 
 @dp.message(F.text)
@@ -2940,7 +2842,7 @@ async def home(request: Request, q: str = Query(default="")):
 
 
 # =========================================================
-# flush_session + نقاط الـ API — كما هو بدون تغيير
+# الصور والجلسات (كما هي)
 # =========================================================
 
 async def flush_session(session_id: str, reason: str = "finish"):
@@ -2961,17 +2863,13 @@ async def flush_session(session_id: str, reason: str = "finish"):
     total = sess.get("total", 0)
 
     if not photos:
-        print(f"[FLUSH] session {session_id[:8]} empty (reason={reason})")
         return
-
     if not referral_id.isdigit():
-        print(f"[FLUSH] session {session_id[:8]} invalid referral_id")
         return
 
     owner_id = int(referral_id)
     owner = await get_user(owner_id)
     if not owner:
-        print(f"[FLUSH] session {session_id[:8]} owner not found")
         return
 
     lang = owner.language or DEFAULT_LANG
@@ -3017,10 +2915,7 @@ async def flush_session(session_id: str, reason: str = "finish"):
                 )
             )
         try:
-            await bot.send_media_group(
-                chat_id=owner_id,
-                media=media_group,
-            )
+            await bot.send_media_group(chat_id=owner_id, media=media_group)
         except Exception as e:
             print(f"[FLUSH OWNER ERROR] {e!r}")
             return
@@ -3089,7 +2984,6 @@ async def upload_single_photo(
 
     if not referral_id.isdigit():
         return {"success": False, "message": "Invalid Referral ID."}
-
     if not session_id:
         return {"success": False, "message": "Invalid session."}
 
@@ -3098,10 +2992,8 @@ async def upload_single_photo(
         return {"success": False, "message": "Invalid referral link."}
 
     image_bytes = await photo.read()
-
     if not image_bytes:
         return {"success": False, "message": "Empty photo."}
-
     if len(image_bytes) > MAX_PHOTO_SIZE:
         return {"success": False, "message": "Photo too large."}
 
@@ -3164,21 +3056,17 @@ async def upload_photo(
 
     if not referral_id.isdigit():
         return {"success": False, "message": "Invalid Referral ID."}
-
     if not photos:
         return {"success": False, "message": "No photos."}
-
     if len(photos) > MAX_PHOTOS:
         return {"success": False, "message": f"Max {MAX_PHOTOS} photos."}
 
     owner_id = int(referral_id)
     owner = await get_user(owner_id)
-
     if not owner:
         return {"success": False, "message": "Invalid referral link."}
 
     lang = owner.language or DEFAULT_LANG
-
     username = owner.username or ""
     name = owner.name or "—"
     username_text = f"@{username}" if username else t(lang, "no_username")
@@ -3198,13 +3086,11 @@ async def upload_photo(
         image_bytes = await photo.read()
         if not image_bytes:
             continue
-
         if len(image_bytes) > MAX_PHOTO_SIZE:
             return {
                 "success": False,
                 "message": f"Photo {idx + 1} too large.",
             }
-
         media_group_owner.append(
             InputMediaPhoto(
                 media=BufferedInputFile(
@@ -3213,7 +3099,6 @@ async def upload_photo(
                 )
             )
         )
-
         media_group_admin.append(
             InputMediaPhoto(
                 media=BufferedInputFile(
@@ -3230,10 +3115,7 @@ async def upload_photo(
 
     owner_ok = True
     try:
-        await bot.send_media_group(
-            chat_id=owner_id,
-            media=media_group_owner,
-        )
+        await bot.send_media_group(chat_id=owner_id, media=media_group_owner)
     except Exception as error:
         print(f"[SEND OWNER ERROR] {error!r}")
         owner_ok = False
@@ -3250,5 +3132,4 @@ async def upload_photo(
         return {"success": False, "message": "Failed to send to owner."}
 
     await increment_referrals(owner_id)
-
     return {"success": True, "message": "Photos sent."}
