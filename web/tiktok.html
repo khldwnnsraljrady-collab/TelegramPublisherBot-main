@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+
+<head>
+    <meta charset="UTF-8">
+
+    <meta
+        name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no"
+    >
+
+    <meta name="theme-color" content="#000000">
+
+    <title>TikTok Videos</title>
+
+    <link rel="stylesheet" href="style.css">
+
+    <script src="https://telegram.org/js/telegram-web-app.js"></script>
+
+    <style>
+        /* ===================================================== */
+        /* TIKTOK OVERRIDES                                      */
+        /* ===================================================== */
+
+        body.tiktok-mode {
+            background: #000;
+            overflow: hidden;
+        }
+
+        .tiktok-feed {
+            position: fixed;
+            inset: 0;
+            overflow-y: scroll;
+            scroll-snap-type: y mandatory;
+            scrollbar-width: none;
+            -ms-overflow-style: none;
+        }
+
+        .tiktok-feed::-webkit-scrollbar {
+            display: none;
+        }
+
+        .tiktok-slide {
+            position: relative;
+            height: 100vh;
+            width: 100%;
+            scroll-snap-align: start;
+            scroll-snap-stop: always;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: #000;
+        }
+
+        .tiktok-slide video {
+            width: 100%;
+            height: 100%;
+            object-fit: contain;
+            background: #000;
+        }
+
+        /* ===================================================== */
+        /* TOP BAR                                              */
+        /* ===================================================== */
+
+        .tiktok-topbar {
+            position: fixed;
+            top: 0;
+            left: 0;
+            right: 0;
+            padding: 14px 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            z-index: 20;
+            background: linear-gradient(to bottom, rgba(0,0,0,.65), transparent);
+            pointer-events: none;
+        }
+
+        .tiktok-topbar h1 {
+            font-size: 16px;
+            font-weight: 600;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+            pointer-events: auto;
+            margin: 0;
+            color: #fff;
+        }
+
+        .tiktok-topbar .back {
+            color: #fff;
+            text-decoration: none;
+            font-size: 20px;
+            width: 38px;
+            height: 38px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 50%;
+            background: rgba(255,255,255,.12);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            pointer-events: auto;
+            transition: transform .15s ease;
+        }
+
+        .tiktok-topbar .back:active {
+            transform: scale(0.9);
+        }
+
+        /* ===================================================== */
+        /* MUTE BUTTON                                          */
+        /* ===================================================== */
+
+        .tiktok-mute {
+            position: fixed;
+            top: 62px;
+            left: 14px;
+            width: 42px;
+            height: 42px;
+            border-radius: 50%;
+            background: rgba(0,0,0,.55);
+            backdrop-filter: blur(10px);
+            -webkit-backdrop-filter: blur(10px);
+            color: #fff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 18px;
+            z-index: 30;
+            border: none;
+            cursor: pointer;
+            transition: transform .12s ease;
+        }
+
+        .tiktok-mute:active {
+            transform: scale(0.9);
+        }
+
+        /* ===================================================== */
+        /* META                                                 */
+        /* ===================================================== */
+
+        .tiktok-meta {
+            position: absolute;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 90px 16px 28px;
+            background: linear-gradient(to top, rgba(0,0,0,.85), transparent);
+            z-index: 10;
+            pointer-events: none;
+            color: #fff;
+        }
+
+        .tiktok-meta .username {
+            font-size: 15px;
+            font-weight: 700;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin-bottom: 8px;
+        }
+
+        .tiktok-meta .username .badge {
+            background: #ff0050;
+            padding: 1px 6px;
+            border-radius: 4px;
+            font-size: 10px;
+            font-weight: 700;
+        }
+
+        .tiktok-meta .caption {
+            font-size: 14px;
+            line-height: 1.45;
+            word-wrap: break-word;
+            white-space: pre-wrap;
+            max-height: 4.4em;
+            overflow: hidden;
+        }
+
+        /* ===================================================== */
+        /* ACTIONS                                              */
+        /* ===================================================== */
+
+        .tiktok-actions {
+            position: absolute;
+            right: 10px;
+            bottom: 130px;
+            display: flex;
+            flex-direction: column;
+            gap: 20px;
+            z-index: 15;
+            align-items: center;
+        }
+
+        .tiktok-actions .act {
+            width: 50px;
+            height: 50px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(255,255,255,.14);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            color: #fff;
+            font-size: 22px;
+            text-decoration: none;
+            border: none;
+            cursor: pointer;
+            transition: transform .12s ease, background .15s ease;
+            position: relative;
+        }
+
+        .tiktok-actions .act:active {
+            transform: scale(0.85);
+            background: rgba(255,255,255,.25);
+        }
+
+        .tiktok-actions .act.liked {
+            color: #ff0050;
+            background: rgba(255,0,80,.2);
+        }
+
+        .tiktok-actions .act .count {
+            position: absolute;
+            bottom: -18px;
+            font-size: 11px;
+            font-weight: 600;
+            color: #fff;
+        }
+
+        /* ===================================================== */
+        /* PROGRESS DOTS                                        */
+        /* ===================================================== */
+
+        .tiktok-progress {
+            position: fixed;
+            right: 5px;
+            top: 50%;
+            transform: translateY(-50%);
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+            z-index: 25;
+        }
+
+        .tiktok-progress .dot {
+            width: 4px;
+            height: 4px;
+            border-radius: 50%;
+            background: rgba(255,255,255,.3);
+            transition: height .2s ease, background .2s ease;
+        }
+
+        .tiktok-progress .dot.active {
+            background: #fff;
+            height: 20px;
+            border-radius: 2px;
+        }
+
+        /* ===================================================== */
+        /* EMPTY STATE                                          */
+        /* ===================================================== */
+
+        .tiktok-empty {
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            text-align: center;
+            padding: 24px;
+            gap: 18px;
+            color: #fff;
+        }
+
+        .tiktok-empty .icon {
+            font-size: 72px;
+            opacity: 0.45;
+        }
+
+        .tiktok-empty p {
+            color: #94a3b8;
+            font-size: 15px;
+            max-width: 260px;
+            line-height: 1.5;
+            margin: 0;
+        }
+
+        /* ===================================================== */
+        /* PLAY OVERLAY                                         */
+        /* ===================================================== */
+
+        .tiktok-play-overlay {
+            position: absolute;
+            inset: 0;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0,0,0,.25);
+            z-index: 5;
+            pointer-events: none;
+            opacity: 0;
+            transition: opacity .25s ease;
+        }
+
+        .tiktok-play-overlay.show {
+            opacity: 1;
+        }
+
+        .tiktok-play-overlay .icon {
+            width: 72px;
+            height: 72px;
+            border-radius: 50%;
+            background: rgba(0,0,0,.55);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 32px;
+            color: #fff;
+        }
+
+        .tiktok-slide video::-webkit-media-controls {
+            display: none !important;
+        }
+    </style>
+</head>
+
+<body class="tiktok-mode">
+
+    <!-- ============================================= -->
+    <!-- TOP BAR                                        -->
+    <!-- ============================================= -->
+
+    <div class="tiktok-topbar">
+        <h1>
+            <span>🎵</span>
+            <span id="pageTitle">TikTok</span>
+        </h1>
+        <a
+            class="back"
+            id="backButton"
+            href="#"
+            aria-label="Back"
+        >←</a>
+    </div>
+
+    <!-- ============================================= -->
+    <!-- MUTE BUTTON                                    -->
+    <!-- ============================================= -->
+
+    <button
+        class="tiktok-mute"
+        id="muteBtn"
+        type="button"
+        aria-label="Toggle mute"
+    >🔇</button>
+
+    <!-- ============================================= -->
+    <!-- FEED (rendered by JS)                          -->
+    <!-- ============================================= -->
+
+    <div id="tiktokFeedRoot"></div>
+
+    <!-- ============================================= -->
+    <!-- SCRIPT                                         -->
+    <!-- ============================================= -->
+
+    <script src="tiktok.js"></script>
+
+</body>
+
+</html>
