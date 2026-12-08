@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="{{ lang }}" dir="{{ 'rtl' if is_rtl else 'ltr' }}">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#000000">
+<title>{{ texts.web_tiktok_title }}</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  * {
+    margin: 0;
+    padding: 0;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+
+  html, body {
+    height: 100%;
+    background: #000;
+    color: #fff;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  }
+
+  /* ============================================ */
+  /* FEED                                         */
+  /* ============================================ */
+
+  .feed {
+    height: 100vh;
+    overflow-y: scroll;
+    scroll-snap-type: y mandatory;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+  .feed::-webkit-scrollbar {
+    display: none;
+  }
+
+  .video-slide {
+    position: relative;
+    height: 100vh;
+    width: 100%;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #000;
+  }
+
+  .video-slide video {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    background: #000;
+  }
+
+  /* ============================================ */
+  /* TOP BAR                                      */
+  /* ============================================ */
+
+  .topbar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    padding: 14px 16px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    z-index: 20;
+    background: linear-gradient(to bottom, rgba(0,0,0,0.65), transparent);
+    pointer-events: none;
+  }
+
+  .topbar h1 {
+    font-size: 16px;
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    pointer-events: auto;
+  }
+
+  .topbar .back {
+    color: #fff;
+    text-decoration: none;
+    font-size: 20px;
+    width: 38px;
+    height: 38px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.12);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    pointer-events: auto;
+    transition: transform 0.15s ease;
+  }
+  .topbar .back:active {
+    transform: scale(0.9);
+  }
+
+  /* ============================================ */
+  /* MUTE BUTTON                                  */
+  /* ============================================ */
+
+  .mute-btn {
+    position: fixed;
+    top: 62px;
+    left: 14px;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    background: rgba(0,0,0,0.55);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 18px;
+    z-index: 30;
+    border: none;
+    cursor: pointer;
+    transition: transform 0.12s ease;
+  }
+  .mute-btn:active {
+    transform: scale(0.9);
+  }
+
+  /* ============================================ */
+  /* META (caption + username)                    */
+  /* ============================================ */
+
+  .meta {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    padding: 90px 16px 28px;
+    background: linear-gradient(to top, rgba(0,0,0,0.85), transparent);
+    z-index: 10;
+    pointer-events: none;
+  }
+
+  .meta .username {
+    font-size: 15px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 8px;
+  }
+
+  .meta .username .badge {
+    background: #ff0050;
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 10px;
+    font-weight: 700;
+  }
+
+  .meta .caption {
+    font-size: 14px;
+    line-height: 1.45;
+    word-wrap: break-word;
+    white-space: pre-wrap;
+    max-height: 4.4em;
+    overflow: hidden;
+  }
+
+  /* ============================================ */
+  /* ACTIONS (right side)                         */
+  /* ============================================ */
+
+  .actions {
+    position: absolute;
+    right: 10px;
+    bottom: 130px;
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    z-index: 15;
+    align-items: center;
+  }
+
+  .actions .act {
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255,255,255,0.14);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: #fff;
+    font-size: 22px;
+    text-decoration: none;
+    border: none;
+    cursor: pointer;
+    transition: transform 0.12s ease, background 0.15s ease;
+    position: relative;
+  }
+
+  .actions .act:active {
+    transform: scale(0.85);
+    background: rgba(255,255,255,0.25);
+  }
+
+  .actions .act.liked {
+    color: #ff0050;
+    background: rgba(255,0,80,0.2);
+  }
+
+  .actions .act .count {
+    position: absolute;
+    bottom: -18px;
+    font-size: 11px;
+    font-weight: 600;
+    color: #fff;
+  }
+
+  /* ============================================ */
+  /* PROGRESS DOTS                                */
+  /* ============================================ */
+
+  .progress {
+    position: fixed;
+    right: 5px;
+    top: 50%;
+    transform: translateY(-50%);
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    z-index: 25;
+  }
+
+  .progress .dot {
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.3);
+    transition: height 0.2s ease, background 0.2s ease;
+  }
+
+  .progress .dot.active {
+    background: #fff;
+    height: 20px;
+    border-radius: 2px;
+  }
+
+  /* ============================================ */
+  /* EMPTY STATE                                  */
+  /* ============================================ */
+
+  .empty {
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    padding: 24px;
+    gap: 18px;
+  }
+
+  .empty .icon {
+    font-size: 72px;
+    opacity: 0.45;
+  }
+
+  .empty p {
+    color: #94a3b8;
+    font-size: 15px;
+    max-width: 260px;
+    line-height: 1.5;
+  }
+
+  /* ============================================ */
+  /* LOADING                                      */
+  /* ============================================ */
+
+  .video-slide video::-webkit-media-controls {
+    display: none !important;
+  }
+
+  .play-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(0,0,0,0.25);
+    z-index: 5;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.25s ease;
+  }
+
+  .play-overlay.show {
+    opacity: 1;
+  }
+
+  .play-overlay .icon {
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    background: rgba(0,0,0,0.55);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 32px;
+    color: #fff;
+  }
+</style>
+</head>
+<body>
+
+<!-- ============================================ -->
+<!-- TOP BAR                                      -->
+<!-- ============================================ -->
+
+<div class="topbar">
+  <h1>
+    <span>🎵</span>
+    <span>{{ texts.web_tiktok_title }}</span>
+  </h1>
+  <a class="back" href="/?q={{ referral_id }}" aria-label="Back">←</a>
+</div>
+
+
+<!-- ============================================ -->
+<!-- MUTE BUTTON                                  -->
+<!-- ============================================ -->
+
+<button class="mute-btn" id="muteBtn" type="button" aria-label="Toggle mute">🔇</button>
+
+
+{% if videos and videos|length > 0 %}
+
+  <!-- ============================================ -->
+  <!-- PROGRESS DOTS                                -->
+  <!-- ============================================ -->
+
+  <div class="progress" id="progressDots">
+    {% for v in videos %}
+      <div class="dot {% if loop.first %}active{% endif %}"></div>
+    {% endfor %}
+  </div>
+
+
+  <!-- ============================================ -->
+  <!-- FEED                                         -->
+  <!-- ============================================ -->
+
+  <div class="feed" id="feed">
+    {% for v in videos %}
+    <div class="video-slide" data-id="{{ v.id }}">
+
+      <video
+        src="{{ v.url }}"
+        playsinline
+        webkit-playsinline
+        loop
+        preload="metadata"
+        {% if loop.first %}autoplay muted{% endif %}
+      ></video>
+
+      <div class="play-overlay" id="overlay-{{ v.id }}">
+        <div class="icon">▶</div>
+      </div>
+
+      <div class="actions">
+        <button class="act like" data-id="{{ v.id }}" type="button" aria-label="Like">
+          ❤️
+          <span class="count" id="like-count-{{ v.id }}">0</span>
+        </button>
+
+        <button class="act share" data-id="{{ v.id }}" type="button" aria-label="Share">
+          ↗️
+        </button>
+      </div>
+
+      <div class="meta">
+        <div class="username">
+          <span>@user{{ referral_id }}</span>
+          <span class="badge">✓</span>
+        </div>
+        {% if v.caption %}
+          <div class="caption">{{ v.caption }}</div>
+        {% endif %}
+      </div>
+
+    </div>
+    {% endfor %}
+  </div>
+
+{% else %}
+
+  <!-- ============================================ -->
+  <!-- EMPTY STATE                                  -->
+  <!-- ============================================ -->
+
+  <div class="empty">
+    <div class="icon">🎬</div>
+    <p>{{ texts.videos_none }}</p>
+  </div>
+
+{% endif %}
+
+
+<script>
+(function () {
+  'use strict';
+
+  // ============================================
+  // TELEGRAM WEBAPP INIT
+  // ============================================
+
+  if (window.Telegram && window.Telegram.WebApp) {
+    try {
+      window.Telegram.WebApp.ready();
+      window.Telegram.WebApp.expand();
+      window.Telegram.WebApp.setHeaderColor('#000000');
+      window.Telegram.WebApp.setBackgroundColor('#000000');
+    } catch (e) { /* ignore */ }
+  }
+
+  // ============================================
+  // ELEMENTS
+  // ============================================
+
+  var feed = document.getElementById('feed');
+  if (!feed) return;
+
+  var videos = Array.from(feed.querySelectorAll('video'));
+  var slides = Array.from(feed.querySelectorAll('.video-slide'));
+  var dots = Array.from(document.querySelectorAll('#progressDots .dot'));
+  var muteBtn = document.getElementById('muteBtn');
+
+  var globalMuted = true;
+
+  // ============================================
+  // MUTE MANAGEMENT
+  // ============================================
+
+  function applyMute(m) {
+    globalMuted = m;
+    videos.forEach(function (v) { v.muted = m; });
+    if (muteBtn) muteBtn.textContent = m ? '🔇' : '🔊';
+  }
+
+  if (muteBtn) {
+    muteBtn.addEventListener('click', function () {
+      applyMute(!globalMuted);
+      // إذا ألغى المستخدم الكتم، شغّل الفيديو النشط
+      if (!globalMuted) {
+        var active = getActiveVideo();
+        if (active) active.play().catch(function () {});
+      }
+    });
+  }
+
+  // ============================================
+  // PLAY / PAUSE MANAGEMENT
+  // ============================================
+
+  function getActiveSlide() {
+    var mid = window.innerHeight / 2;
+    for (var i = 0; i < slides.length; i++) {
+      var rect = slides[i].getBoundingClientRect();
+      if (rect.top <= mid && rect.bottom >= mid) {
+        return slides[i];
+      }
+    }
+    return slides[0];
+  }
+
+  function getActiveVideo() {
+    var s = getActiveSlide();
+    return s ? s.querySelector('video') : null;
+  }
+
+  function playVideo(video) {
+    if (!video) return;
+    video.muted = globalMuted;
+    var p = video.play();
+    if (p && p.catch) p.catch(function () {});
+  }
+
+  function pauseVideo(video) {
+    if (!video) return;
+    try { video.pause(); } catch (e) {}
+  }
+
+  // ============================================
+  // INTERSECTION OBSERVER
+  // ============================================
+
+  var observer = new IntersectionObserver(function (entries) {
+    entries.forEach(function (entry) {
+      var slide = entry.target;
+      var video = slide.querySelector('video');
+      var idx = slides.indexOf(slide);
+
+      if (entry.isIntersecting && entry.intersectionRatio >= 0.6) {
+        playVideo(video);
+        dots.forEach(function (d, i) {
+          d.classList.toggle('active', i === idx);
+        });
+      } else {
+        pauseVideo(video);
+      }
+    });
+  }, {
+    threshold: [0, 0.6, 0.9],
+    root: feed
+  });
+
+  slides.forEach(function (s) { observer.observe(s); });
+
+  // ============================================
+  // TAP TO PLAY / PAUSE
+  // ============================================
+
+  slides.forEach(function (slide) {
+    var video = slide.querySelector('video');
+    var overlay = slide.querySelector('.play-overlay');
+
+    slide.addEventListener('click', function (e) {
+      // تجاهل النقر على الأزرار
+      if (e.target.closest('.actions') || e.target.closest('.mute-btn')) return;
+
+      if (video.paused) {
+        playVideo(video);
+        if (overlay) overlay.classList.remove('show');
+      } else {
+        pauseVideo(video);
+        if (overlay) overlay.classList.add('show');
+      }
+    });
+
+    video.addEventListener('play', function () {
+      if (overlay) overlay.classList.remove('show');
+    });
+
+    video.addEventListener('pause', function () {
+      if (overlay) overlay.classList.add('show');
+    });
+  });
+
+  // ============================================
+  // LIKE BUTTON (محلي فقط، يحفظ في localStorage)
+  // ============================================
+
+  function getLikes() {
+    try {
+      return JSON.parse(localStorage.getItem('tiktok_likes') || '{}');
+    } catch (e) {
+      return {};
+    }
+  }
+
+  function saveLikes(obj) {
+    try {
+      localStorage.setItem('tiktok_likes', JSON.stringify(obj));
+    } catch (e) {}
+  }
+
+  var likes = getLikes();
+
+  document.querySelectorAll('.act.like').forEach(function (btn) {
+    var id = btn.getAttribute('data-id');
+    if (likes[id]) {
+      btn.classList.add('liked');
+      var cnt = document.getElementById('like-count-' + id);
+      if (cnt) cnt.textContent = '1';
+    }
+
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      likes = getLikes();
+      var count = document.getElementById('like-count-' + id);
+
+      if (likes[id]) {
+        delete likes[id];
+        btn.classList.remove('liked');
+        if (count) count.textContent = '0';
+      } else {
+        likes[id] = true;
+        btn.classList.add('liked');
+        if (count) count.textContent = '1';
+      }
+      saveLikes(likes);
+    });
+  });
+
+  // ============================================
+  // SHARE BUTTON
+  // ============================================
+
+  document.querySelectorAll('.act.share').forEach(function (btn) {
+    btn.addEventListener('click', function (e) {
+      e.stopPropagation();
+      var url = window.location.href;
+
+      if (window.Telegram && window.Telegram.WebApp) {
+        try {
+          window.Telegram.WebApp.openTelegramLink(
+            'https://t.me/share/url?url=' + encodeURIComponent(url)
+          );
+          return;
+        } catch (err) {}
+      }
+
+      if (navigator.share) {
+        navigator.share({ url: url }).catch(function () {});
+      } else if (navigator.clipboard) {
+        navigator.clipboard.writeText(url).then(function () {
+          alert('تم نسخ الرابط');
+        }).catch(function () {});
+      }
+    });
+  });
+
+  // ============================================
+  // SNAP SCROLL HINT
+  // ============================================
+
+  // أول فيديو يُشغّل تلقائياً عند التحميل
+  if (videos.length > 0) {
+    setTimeout(function () {
+      playVideo(videos[0]);
+    }, 300);
+  }
+
+})();
+</script>
+
+</body>
+</html>
