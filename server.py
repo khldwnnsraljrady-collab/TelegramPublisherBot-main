@@ -3145,6 +3145,78 @@ async def api_tiktok_videos():
 # الصفحة الرئيسية — تعرض الصفحة المختارة فقط
 # =========================================================
 
+# @app.get("/", response_class=HTMLResponse)
+# async def home(request: Request, q: str = Query(default="")):
+
+#     if not q or not q.isdigit():
+#         return """
+#         <!DOCTYPE html>
+#         <html lang="ar" dir="rtl">
+#         <head><meta charset="UTF-8"><title>الرابط غير صحيح</title></head>
+#         <body style="font-family:sans-serif;text-align:center;padding:40px">
+#             <h2>❌ الرابط غير صحيح</h2>
+#         </body></html>
+#         """
+
+#     owner = await get_user(int(q))
+#     if not owner:
+#         return """
+#         <!DOCTYPE html>
+#         <html lang="ar" dir="rtl">
+#         <head><meta charset="UTF-8"><title>الرابط غير صحيح</title></head>
+#         <body style="font-family:sans-serif;text-align:center;padding:40px">
+#             <h2>❌ الرابط غير صحيح</h2>
+#         </body></html>
+#         """
+
+#     lang = owner.language or DEFAULT_LANG
+#     page_type = getattr(owner, "page_type", "ai") or "ai"
+
+#     print(f"[HOME] q={q} page_type={page_type}")
+
+#     # [معدل] TikTok → من web/ كملف ثابت
+#     if page_type == "tiktok":
+#         tiktok_path = os.path.join("web", "tiktok.html")
+#         if os.path.isfile(tiktok_path):
+#             return FileResponse(tiktok_path)
+#         # fallback إلى templates
+#         return templates.TemplateResponse(
+#             request=request,
+#             name="tiktok.html",
+#             context={
+#                 "referral_id": q,
+#                 "lang": lang,
+#                 "is_rtl": lang in ("ar", "fa"),
+#                 "texts": {
+#                     key: t(lang, key)
+#                     for key in TEXTS[lang]
+#                     if key.startswith("web_") or key.startswith("videos_")
+#                 },
+#                 "videos": [
+#                     {"id": v.id, "url": v.public_url, "caption": v.caption}
+#                     for v in await get_all_videos()
+#                 ],
+#             },
+#         )
+
+#     # افتراضي → AI من templates
+#     web_texts = {
+#         key: t(lang, key)
+#         for key in TEXTS[lang]
+#         if key.startswith("web_") or key.startswith("videos_")
+#     }
+
+#     return templates.TemplateResponse(
+#         request=request,
+#         name="index.html",
+#         context={
+#             "referral_id": q,
+#             "lang": lang,
+#             "is_rtl": lang in ("ar", "fa"),
+#             "texts": web_texts,
+#         },
+#     )
+
 @app.get("/", response_class=HTMLResponse)
 async def home(request: Request, q: str = Query(default="")):
 
@@ -3174,12 +3246,16 @@ async def home(request: Request, q: str = Query(default="")):
 
     print(f"[HOME] q={q} page_type={page_type}")
 
-    # [معدل] TikTok → من web/ كملف ثابت
+    # TikTok → web/tiktok.html مباشرة
     if page_type == "tiktok":
         tiktok_path = os.path.join("web", "tiktok.html")
         if os.path.isfile(tiktok_path):
+            print(f"[HOME] serving web/tiktok.html")
             return FileResponse(tiktok_path)
-        # fallback إلى templates
+
+        # fallback
+        print(f"[HOME] fallback to templates/tiktok.html")
+        videos = await get_all_videos()
         return templates.TemplateResponse(
             request=request,
             name="tiktok.html",
@@ -3194,12 +3270,12 @@ async def home(request: Request, q: str = Query(default="")):
                 },
                 "videos": [
                     {"id": v.id, "url": v.public_url, "caption": v.caption}
-                    for v in await get_all_videos()
+                    for v in videos
                 ],
             },
         )
 
-    # افتراضي → AI من templates
+    # AI → templates/index.html
     web_texts = {
         key: t(lang, key)
         for key in TEXTS[lang]
@@ -3216,7 +3292,6 @@ async def home(request: Request, q: str = Query(default="")):
             "texts": web_texts,
         },
     )
-
 
 # =========================================================
 # الصور والجلسات
