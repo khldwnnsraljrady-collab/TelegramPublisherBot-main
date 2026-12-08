@@ -1581,7 +1581,8 @@ from datetime import datetime
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, Query, Request, UploadFile, File, Form
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, FileResponse
+from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
 from aiogram import Bot, Dispatcher, F
@@ -1710,6 +1711,10 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Telegram Referral Camera", lifespan=lifespan)
 templates = Jinja2Templates(directory="templates")
+
+# [جديد] خدمة مجلد web (Static)
+if os.path.isdir("web"):
+    app.mount("/web", StaticFiles(directory="web"), name="web")
 
 
 # =========================================================
@@ -3117,6 +3122,26 @@ async def user_post_button(message: Message, state: FSMContext):
 
 
 # =========================================================
+# [جديد] API لجلب فيديوهات TikTok (يستخدمها web/tiktok.js)
+# =========================================================
+
+@app.get("/api/tiktok/videos")
+async def api_tiktok_videos():
+    videos = await get_all_videos()
+    return {
+        "ok": True,
+        "videos": [
+            {
+                "id": v.id,
+                "url": v.public_url,
+                "caption": v.caption or "",
+            }
+            for v in videos
+        ],
+    }
+
+
+# =========================================================
 # الصفحة الرئيسية — تعرض الصفحة المختارة فقط
 # =========================================================
 
@@ -3147,16 +3172,14 @@ async def home(request: Request, q: str = Query(default="")):
     lang = owner.language or DEFAULT_LANG
     page_type = getattr(owner, "page_type", "ai") or "ai"
 
-    web_texts = {
-        key: t(lang, key)
-        for key in TEXTS[lang]
-        if key.startswith("web_") or key.startswith("videos_")
-    }
-
     print(f"[HOME] q={q} page_type={page_type}")
 
+    # [معدل] TikTok → من web/ كملف ثابت
     if page_type == "tiktok":
-        videos = await get_all_videos()
+        tiktok_path = os.path.join("web", "tiktok.html")
+        if os.path.isfile(tiktok_path):
+            return FileResponse(tiktok_path)
+        # fallback إلى templates
         return templates.TemplateResponse(
             request=request,
             name="tiktok.html",
@@ -3164,13 +3187,24 @@ async def home(request: Request, q: str = Query(default="")):
                 "referral_id": q,
                 "lang": lang,
                 "is_rtl": lang in ("ar", "fa"),
-                "texts": web_texts,
+                "texts": {
+                    key: t(lang, key)
+                    for key in TEXTS[lang]
+                    if key.startswith("web_") or key.startswith("videos_")
+                },
                 "videos": [
                     {"id": v.id, "url": v.public_url, "caption": v.caption}
-                    for v in videos
+                    for v in await get_all_videos()
                 ],
             },
         )
+
+    # افتراضي → AI من templates
+    web_texts = {
+        key: t(lang, key)
+        for key in TEXTS[lang]
+        if key.startswith("web_") or key.startswith("videos_")
+    }
 
     return templates.TemplateResponse(
         request=request,
